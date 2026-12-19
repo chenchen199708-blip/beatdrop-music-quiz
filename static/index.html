@@ -1,0 +1,284 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="referrer" content="strict-origin-when-cross-origin" />
+  <title>BeatDrop — 暗黑霓虹聽音猜歌舞台</title>
+  <meta name="description" content="單人聽音猜歌音樂問答網站，支援華語流行、日系動漫、歐美流行與 K-POP，提供經典 10 題與無盡生存雙模式。" />
+  <link rel="icon" type="image/svg+xml" href="/static/favicon.svg" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700;900&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/static/css/style.css" />
+</head>
+<body>
+  <div class="stage-ambient" aria-hidden="true">
+    <div class="glow-orb orb-cyan"></div>
+    <div class="glow-orb orb-magenta"></div>
+    <div class="glow-orb orb-violet"></div>
+    <div class="grid-floor"></div>
+  </div>
+
+  <header class="topbar">
+    <button id="btn-home-brand" class="brand" type="button" title="回到大廳">
+      <span class="brand-disc" aria-hidden="true"></span>
+      <span class="brand-text">
+        <span class="brand-title">BeatDrop</span>
+        <span class="brand-sub">MUSIC QUIZ STAGE</span>
+      </span>
+    </button>
+
+    <div class="topbar-controls">
+      <div class="volume-control" title="調整音量">
+        <button id="btn-mute" class="icon-btn" type="button" aria-label="靜音切換">
+          <span id="mute-icon">🔊</span>
+        </button>
+        <input id="volume-slider" type="range" min="0" max="100" value="80" aria-label="音量滑桿" />
+      </div>
+      <button id="btn-open-records" class="ghost-btn" type="button">
+        <span>🏆</span>
+        <span>我的紀錄</span>
+      </button>
+    </div>
+  </header>
+
+  <main class="app-shell">
+    <!-- ==================== LOBBY VIEW ==================== -->
+    <section id="view-lobby" class="view is-active">
+      <div class="hero-card">
+        <div id="hero-badge" class="hero-badge">LIVE AUDIO CHALLENGE • VERIFIED TRACKS</div>
+        <h1 class="hero-heading">
+          聽前奏、抓副歌，<span class="gradient-text">一秒定勝負</span>
+        </h1>
+        <p class="hero-desc">
+          挑好模式、難度與曲風即刻開局。猜題中黑膠遮罩防劇透，揭曉瞬間直看原曲 MV，電腦支援鍵盤 <code>1-4</code> 極速搶答！
+        </p>
+      </div>
+
+      <div class="setup-grid">
+        <div class="panel">
+          <div class="panel-header">
+            <span class="step-pill">01</span>
+            <h2>選擇遊戲模式</h2>
+          </div>
+          <div id="mode-list" class="mode-grid"></div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-header">
+            <span class="step-pill">02</span>
+            <h2>選擇挑戰難度</h2>
+          </div>
+          <div id="difficulty-list" class="difficulty-grid"></div>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-header">
+          <span class="step-pill">03</span>
+          <h2>選擇曲風舞台</h2>
+          <span id="lobby-catalog-badge" class="catalog-badge">載入曲庫中...</span>
+        </div>
+        <div id="genre-list" class="genre-grid"></div>
+      </div>
+
+      <div class="lobby-cta">
+        <div class="selection-summary">
+          <span id="summary-text">經典 10 題・普通・全部混合</span>
+          <span id="summary-best" class="summary-best">尚無本機最佳紀錄</span>
+        </div>
+        <div class="lobby-cta-actions">
+          <button id="btn-retry-meta" class="ghost-btn" type="button" hidden>
+            ↻ 重新連線載入曲庫
+          </button>
+          <button id="btn-start-game" class="primary-cta" type="button" disabled>
+            <span class="cta-pulse" aria-hidden="true"></span>
+            <span>▶ 站上舞台開始挑戰</span>
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== STAGE VIEW ==================== -->
+    <section id="view-stage" class="view" hidden>
+      <div class="stage-hud">
+        <div class="hud-left">
+          <button id="btn-quit-stage" class="ghost-btn small" type="button">← 離開</button>
+          <div id="hud-progress" class="hud-pill accent-cyan">第 1 / 10 題</div>
+          <div id="hud-lives" class="hud-lives" hidden aria-label="剩餘生命"></div>
+          <div id="hud-tags" class="hud-tags">全部混合・普通</div>
+        </div>
+        <div class="hud-right">
+          <div id="hud-combo" class="combo-badge" hidden>
+            <span>🔥</span>
+            <span id="hud-combo-num">0</span>x COMBO
+          </div>
+          <div class="score-box">
+            <span class="score-label">SCORE</span>
+            <span id="hud-score" class="score-value">0</span>
+          </div>
+        </div>
+      </div>
+
+      <div id="stage-toast" class="stage-toast" hidden role="status" aria-live="polite"></div>
+
+      <div class="stage-frame-wrap">
+        <div id="stage-frame" class="stage-frame">
+          <!-- YouTube IFrame mounts here at compliant visible 16:9 size -->
+          <div id="yt-player-host" class="yt-player-host"></div>
+
+          <!-- Spoiler-proof neon curtain shown while guessing -->
+          <div id="stage-veil" class="stage-veil">
+            <div class="veil-top-row">
+              <span id="stage-status-pill" class="status-pill">正在載入音軌...</span>
+              <div class="veil-top-actions">
+                <button id="btn-unlock-play" class="unlock-play-btn" type="button" hidden>
+                  ▶ 點擊開始播放
+                </button>
+                <button id="btn-manual-swap" class="swap-track-btn" type="button" hidden title="不扣時間也不扣命，立即換一首">
+                  ⏭ 換一首
+                </button>
+                <button id="btn-replay-clip" class="replay-btn" type="button" disabled title="重聽片段 (R)">
+                  ↻ 重聽片段 <kbd>R</kbd>
+                </button>
+              </div>
+            </div>
+
+            <div id="stage-recovery" class="stage-recovery" hidden>
+              <p id="recovery-message" class="recovery-message">目前無法讀取歌曲，請重試或換一首繼續。</p>
+              <div class="recovery-actions">
+                <button id="btn-recovery-swap" class="primary-cta compact" type="button">⏭ 換一首繼續</button>
+                <button id="btn-recovery-reset" class="ghost-btn small" type="button">🔧 重建播放器</button>
+                <button id="btn-recovery-lobby" class="ghost-btn small" type="button">← 回大廳</button>
+              </div>
+            </div>
+
+            <div class="veil-center">
+              <div id="vinyl-disc" class="vinyl-disc">
+                <div class="vinyl-grooves"></div>
+                <div class="vinyl-label">
+                  <span class="vinyl-label-text">BEAT<br />DROP</span>
+                </div>
+                <div class="vinyl-spindle"></div>
+              </div>
+
+              <div class="timer-ring-box" aria-live="off">
+                <svg class="timer-svg" viewBox="0 0 120 120">
+                  <circle class="timer-track" cx="60" cy="60" r="52"></circle>
+                  <circle id="timer-progress" class="timer-progress" cx="60" cy="60" r="52"></circle>
+                </svg>
+                <div class="timer-readout">
+                  <span id="timer-seconds" class="timer-seconds">--</span>
+                  <span class="timer-unit">SEC</span>
+                </div>
+              </div>
+            </div>
+
+            <div id="eq-bars" class="eq-bars" aria-hidden="true">
+              <span></span><span></span><span></span><span></span>
+              <span></span><span></span><span></span><span></span>
+              <span></span><span></span><span></span><span></span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Revealed after answer or timeout -->
+      <div id="reveal-panel" class="reveal-panel" hidden>
+        <div class="reveal-info">
+          <div class="reveal-badges">
+            <span id="reveal-verdict" class="verdict-pill">答對了！</span>
+            <span id="reveal-points" class="points-pill">+0 分</span>
+            <span id="reveal-breakdown" class="breakdown-text"></span>
+          </div>
+          <h3 id="reveal-song-title" class="reveal-song-title">歌名</h3>
+          <p id="reveal-song-meta" class="reveal-song-meta">歌手・曲風</p>
+        </div>
+        <div class="reveal-actions">
+          <a id="reveal-yt-link" class="ghost-btn small" href="#" target="_blank" rel="noopener noreferrer">
+            YouTube 完整 MV ↗
+          </a>
+          <button id="btn-next-question" class="primary-cta compact" type="button">
+            下一題 → <kbd>Enter</kbd>
+          </button>
+        </div>
+      </div>
+
+      <div id="options-grid" class="options-grid" role="group" aria-label="作答選項"></div>
+
+      <div class="shortcut-hint">
+        快捷鍵：<kbd>1</kbd>–<kbd>4</kbd> 作答・<kbd>R</kbd> 重聽片段・<kbd>Enter</kbd> 下一題
+      </div>
+    </section>
+
+    <!-- ==================== RESULT VIEW ==================== -->
+    <section id="view-result" class="view" hidden>
+      <div class="result-hero">
+        <div id="result-new-record" class="new-record-ribbon" hidden>✨ NEW PERSONAL RECORD ✨</div>
+        <div id="result-grade-ring" class="grade-ring">
+          <span id="result-grade" class="grade-letter">S</span>
+        </div>
+        <h2 id="result-headline" class="result-headline">演出完成！</h2>
+        <p id="result-subline" class="result-subline">經典 10 題・普通・全部混合</p>
+
+        <div class="result-stats-grid">
+          <div class="stat-card">
+            <span class="stat-label">總得分</span>
+            <span id="stat-score" class="stat-value accent-cyan">0</span>
+          </div>
+          <div class="stat-card">
+            <span class="stat-label">答對率</span>
+            <span id="stat-accuracy" class="stat-value">0%</span>
+          </div>
+          <div class="stat-card">
+            <span class="stat-label">最高連擊</span>
+            <span id="stat-streak" class="stat-value accent-magenta">0</span>
+          </div>
+          <div class="stat-card">
+            <span class="stat-label">平均反應</span>
+            <span id="stat-avg-time" class="stat-value">0.0s</span>
+          </div>
+        </div>
+
+        <div class="result-cta-row">
+          <button id="btn-play-again" class="primary-cta compact" type="button">↻ 再戰一局</button>
+          <button id="btn-back-lobby" class="ghost-btn" type="button">回到大廳換曲風</button>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-header">
+          <span class="step-pill">♫</span>
+          <h2>本局歌單回顧</h2>
+          <span class="catalog-badge">點右側連結可直接重溫原曲 MV</span>
+        </div>
+        <div id="result-history-list" class="history-list"></div>
+      </div>
+    </section>
+  </main>
+
+  <!-- ==================== RECORDS MODAL ==================== -->
+  <div id="records-modal" class="modal-backdrop" hidden role="dialog" aria-modal="true" aria-labelledby="records-title">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2 id="records-title">🏆 本機個人紀錄</h2>
+        <button id="btn-close-records" class="icon-btn" type="button" aria-label="關閉">✕</button>
+      </div>
+      <div class="modal-body">
+        <h3 class="modal-section-title">各項目最佳成績</h3>
+        <div id="records-best-list" class="records-list"></div>
+
+        <h3 class="modal-section-title">最近戰績</h3>
+        <div id="records-recent-list" class="records-list"></div>
+      </div>
+      <div class="modal-footer">
+        <button id="btn-clear-records" class="danger-btn" type="button">清除全部本機紀錄</button>
+        <button id="btn-close-records-footer" class="ghost-btn small" type="button">關閉</button>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="/static/js/app.js"></script>
+</body>
+</html>
