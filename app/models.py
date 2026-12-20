@@ -7,7 +7,8 @@ from typing import Literal
 from pydantic import BaseModel, Field
 
 DifficultyId = Literal["easy", "normal", "hard"]
-ModeId = Literal["classic", "survival"]
+ModeId = Literal["classic", "survival", "guess_artist"]
+QuizType = Literal["song", "artist"]
 OptionId = Literal["a", "b", "c", "d"]
 
 
@@ -28,6 +29,16 @@ class GenreMeta(BaseModel):
     subtitle: str
     accent: str
     song_count: int
+
+
+class ArtistMeta(BaseModel):
+    id: str
+    label: str
+    genre: str
+    genre_label: str
+    accent: str
+    song_count: int
+    is_marquee: bool = False
 
 
 class DifficultyMeta(BaseModel):
@@ -51,6 +62,7 @@ class MetaResponse(BaseModel):
     app_name: str = "BeatDrop"
     total_songs: int
     genres: list[GenreMeta]
+    artists: list[ArtistMeta] = Field(default_factory=list)
     difficulties: list[DifficultyMeta]
     modes: list[ModeMeta]
 
@@ -64,8 +76,10 @@ class HealthResponse(BaseModel):
 
 class QuestionRequest(BaseModel):
     genre: str = Field(default="all")
+    artist: str | None = Field(default=None)
+    quiz_type: QuizType = Field(default="song")
     difficulty: DifficultyId = Field(default="normal")
-    exclude_ids: list[str] = Field(default_factory=list, max_length=2500)
+    exclude_ids: list[str] = Field(default_factory=list, max_length=10000)
 
 
 class QuestionOption(BaseModel):
@@ -78,6 +92,8 @@ class QuestionResponse(BaseModel):
     song_ref: str
     genre: str
     genre_label: str
+    artist_filter: str | None = None
+    quiz_type: QuizType = "song"
     youtube_id: str
     start_sec: int
     clip_sec: int

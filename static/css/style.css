@@ -352,8 +352,122 @@ kbd {
 .panel-header {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 10px;
   margin-bottom: 16px;
+}
+
+.panel-title-group {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.stage-tabs {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid var(--border-subtle);
+}
+
+.stage-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 14px;
+  border-radius: 999px;
+  border: 0;
+  background: transparent;
+  color: var(--text-muted);
+  font-family: inherit;
+  font-size: 0.84rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.18s ease, color 0.18s ease, box-shadow 0.18s ease;
+}
+
+.stage-tab:hover {
+  color: var(--text-main);
+}
+
+.stage-tab.is-active {
+  background: linear-gradient(95deg, rgba(0, 245, 212, 0.22), rgba(123, 97, 255, 0.24));
+  color: var(--text-main);
+  box-shadow: 0 0 14px rgba(0, 245, 212, 0.2);
+}
+
+.tab-count {
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  background: rgba(255, 255, 255, 0.1);
+  color: var(--cyan);
+}
+
+.artist-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.artist-search-input {
+  flex: 1 1 260px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--border-subtle);
+  background: rgba(7, 9, 19, 0.7);
+  color: var(--text-main);
+  font-family: inherit;
+  font-size: 0.88rem;
+  outline: none;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.artist-search-input:focus {
+  border-color: var(--cyan);
+  box-shadow: 0 0 0 3px rgba(0, 245, 212, 0.16);
+}
+
+.artist-search-input::placeholder {
+  color: var(--text-muted);
+}
+
+.artist-toolbar-hint {
+  font-size: 0.78rem;
+  color: var(--text-muted);
+}
+
+.artist-card-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.artist-marquee-pill {
+  flex-shrink: 0;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 0.68rem;
+  font-weight: 800;
+  color: #070913;
+  background: linear-gradient(90deg, var(--amber), var(--cyan));
+}
+
+.artist-empty-state {
+  grid-column: 1 / -1;
+  padding: 22px;
+  text-align: center;
+  color: var(--text-muted);
+  font-size: 0.9rem;
+  border-radius: var(--radius-md);
+  border: 1px dashed var(--border-subtle);
 }
 
 .panel-header h2 {

@@ -71,6 +71,7 @@ def get_meta(repo: SongRepository = Depends(get_repository)) -> MetaResponse:
     return MetaResponse(
         total_songs=repo.total_count,
         genres=genres,
+        artists=repo.featured_artists(),
         difficulties=difficulties,
         modes=modes,
     )
@@ -81,13 +82,19 @@ def create_question(
     req: QuestionRequest,
     repo: SongRepository = Depends(get_repository),
 ) -> QuestionResponse:
-    if req.genre not in GENRES:
+    artist_filter = req.artist.strip() if req.artist else None
+    if artist_filter:
+        if not repo.has_artist(artist_filter):
+            raise HTTPException(status_code=400, detail=f"找不到指定的歌手／樂團：{artist_filter}")
+    elif req.genre not in GENRES:
         raise HTTPException(status_code=400, detail=f"不支援的曲風分類：{req.genre}")
 
     diff_spec = DIFFICULTIES[req.difficulty]
     try:
         song, options, correct_option_id, cycle_reset = repo.pick_question(
             genre=req.genre,
+            artist=artist_filter,
+            quiz_type=req.quiz_type,
             exclude_ids=req.exclude_ids,
         )
     except CatalogError as exc:
@@ -105,6 +112,8 @@ def create_question(
         song_ref=song.id,
         genre=song.genre,
         genre_label=genre_spec.label if genre_spec else song.genre,
+        artist_filter=artist_filter,
+        quiz_type=req.quiz_type,
         youtube_id=song.youtube_id,
         start_sec=song.start_sec,
         clip_sec=diff_spec.clip_sec,

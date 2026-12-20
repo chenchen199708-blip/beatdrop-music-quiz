@@ -343,6 +343,7 @@ export class YouTubeStagePlayer {
     }
     this.clipPlayStartedAt = performance.now();
     const targetEndSec = clip.startSec + clip.clipSec;
+    let enteredClipWindow = false;
 
     this.clipPollInterval = setInterval(() => {
       if (this.activeSessionId !== clip.sessionId || this.inRevealMode || !this.player) {
@@ -358,8 +359,12 @@ export class YouTubeStagePlayer {
         currentTime = 0;
       }
 
+      if (currentTime < targetEndSec - 0.5) {
+        enteredClipWindow = true;
+      }
+
       const wallElapsedSec = (performance.now() - this.clipPlayStartedAt) / 1000;
-      const reachedEnd = wallElapsedSec >= 0.8 && currentTime >= targetEndSec;
+      const reachedEnd = enteredClipWindow && wallElapsedSec >= 0.8 && currentTime >= targetEndSec;
       if (reachedEnd || wallElapsedSec >= clip.clipSec + 0.8) {
         clearInterval(this.clipPollInterval);
         this.clipPollInterval = null;
@@ -384,6 +389,16 @@ export class YouTubeStagePlayer {
     if (!YTState) return;
 
     if (event.data === YTState.PLAYING && !this.inRevealMode) {
+      let playingVideoId = "";
+      try {
+        playingVideoId = this.player?.getVideoData?.()?.video_id || "";
+      } catch {
+        playingVideoId = "";
+      }
+      if (playingVideoId && playingVideoId !== clip.videoId) {
+        return;
+      }
+
       if (!this.clipStarted) {
         this.clipStarted = true;
         if (this.startupWatchdog) {

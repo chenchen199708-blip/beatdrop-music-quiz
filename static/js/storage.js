@@ -15,7 +15,9 @@ function defaultState() {
     selection: {
       mode: "classic",
       difficulty: "normal",
+      stageType: "genre",
       genre: "all",
+      artist: null,
     },
   };
 }
@@ -44,7 +46,10 @@ function writeState(state) {
   }
 }
 
-export function makeRecordKey(mode, genre, difficulty) {
+export function makeRecordKey(mode, genre, difficulty, artist = null) {
+  if (artist) {
+    return `${mode}:artist:${artist}:${difficulty}`;
+  }
   return `${mode}:${genre}:${difficulty}`;
 }
 
@@ -68,15 +73,22 @@ export function saveAudioPrefs(audio) {
   writeState(state);
 }
 
-export function getBestRecord(mode, genre, difficulty) {
+export function getBestRecord(mode, genre, difficulty, artist = null) {
   const state = readState();
-  return state.bestScores[makeRecordKey(mode, genre, difficulty)] || null;
+  const record = state.bestScores[makeRecordKey(mode, genre, difficulty, artist)] || null;
+  return record && record.score > 0 ? record : null;
 }
 
 export function getAllRecords() {
   const state = readState();
+  const bestScores = {};
+  for (const [k, v] of Object.entries(state.bestScores || {})) {
+    if (v && v.score > 0) {
+      bestScores[k] = v;
+    }
+  }
   return {
-    bestScores: state.bestScores,
+    bestScores,
     recentMatches: state.recentMatches,
   };
 }
@@ -84,6 +96,7 @@ export function getAllRecords() {
 export function saveMatchResult({
   mode,
   genre,
+  artist = null,
   difficulty,
   score,
   correctCount,
@@ -92,14 +105,15 @@ export function saveMatchResult({
   grade,
 }) {
   const state = readState();
-  const key = makeRecordKey(mode, genre, difficulty);
+  const key = makeRecordKey(mode, genre, difficulty, artist);
   const existing = state.bestScores[key];
-  const isNewRecord = !existing || score > existing.score;
+  const isNewRecord = score > 0 && (!existing || score > existing.score);
 
   if (isNewRecord) {
     state.bestScores[key] = {
       mode,
       genre,
+      artist,
       difficulty,
       score,
       correctCount,
@@ -113,6 +127,7 @@ export function saveMatchResult({
   state.recentMatches.unshift({
     mode,
     genre,
+    artist,
     difficulty,
     score,
     correctCount,

@@ -10,7 +10,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700;900&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/static/css/style.css" />
+  <link rel="stylesheet" href="/static/css/style.css?v=2" />
 </head>
 <body>
   <div class="stage-ambient" aria-hidden="true">
@@ -75,12 +75,39 @@
       </div>
 
       <div class="panel">
-        <div class="panel-header">
-          <span class="step-pill">03</span>
-          <h2>選擇曲風舞台</h2>
+        <div class="panel-header stage-panel-header">
+          <div class="panel-title-group">
+            <span class="step-pill">03</span>
+            <h2>選擇挑戰舞台</h2>
+          </div>
+          <div class="stage-tabs" role="tablist" aria-label="舞台分類切換">
+            <button id="tab-stage-genre" class="stage-tab is-active" data-stage-type="genre" type="button" role="tab" aria-selected="true">
+              🎵 曲風舞台
+            </button>
+            <button id="tab-stage-artist" class="stage-tab" data-stage-type="artist" type="button" role="tab" aria-selected="false">
+              🎸 歌手／樂團專場 <span id="artist-count-badge" class="tab-count">0</span>
+            </button>
+          </div>
           <span id="lobby-catalog-badge" class="catalog-badge">載入曲庫中...</span>
         </div>
-        <div id="genre-list" class="genre-grid"></div>
+
+        <div id="genre-stage-pane">
+          <div id="genre-list" class="genre-grid"></div>
+        </div>
+
+        <div id="artist-stage-pane" hidden>
+          <div class="artist-toolbar">
+            <input
+              id="artist-search-input"
+              class="artist-search-input"
+              type="search"
+              placeholder="搜尋歌手或樂團（例如：五月天、周杰倫、BTS、BABYMONSTER...）"
+              aria-label="搜尋歌手或樂團"
+            />
+            <span id="artist-toolbar-hint" class="artist-toolbar-hint">專場模式四選一皆為同歌手／樂團曲目</span>
+          </div>
+          <div id="artist-list" class="genre-grid artist-grid"></div>
+        </div>
       </div>
 
       <div class="lobby-cta">
@@ -279,6 +306,6 @@
     </div>
   </div>
 
-  <script type="module" src="/static/js/app.js"></script>
+  <script type="module" src="/static/js/app.js?v=2"></script>
 </body>
 </html>

@@ -183,6 +183,206 @@ def test_tampered_and_expired_tokens_rejected() -> None:
     assert resp_expired.status_code == 400
 
 
+def test_easy_mode_full_flow_and_scoring() -> None:
+    meta = client.get("/api/meta").json()
+    easy_spec = next(d for d in meta["difficulties"] if d["id"] == "easy")
+    assert easy_spec["clip_sec"] == 15
+    assert easy_spec["time_limit_sec"] == 15
+    assert easy_spec["multiplier"] == 1.0
+
+    # Simulate a 10-question Classic Easy run without duplicate songs
+    exclude_ids: list[str] = []
+    last_question = None
+    for _ in range(10):
+        q_resp = client.post(
+            "/api/question",
+            json={"genre": "all", "difficulty": "easy", "exclude_ids": exclude_ids},
+        )
+        assert q_resp.status_code == 200
+        q = q_resp.json()
+        assert q["difficulty"] == "easy"
+        assert q["clip_sec"] == 15
+        assert q["time_limit_sec"] == 15
+        assert q["song_ref"] not in exclude_ids
+        assert len(q["options"]) == 4
+        assert len({o["title"].strip().lower() for o in q["options"]}) == 4
+        exclude_ids.append(q["song_ref"])
+        last_question = q
+
+    assert last_question is not None
+    payload = verify_round_token(last_question["round_token"])
+    assert payload.difficulty == "easy"
+    assert payload.time_limit_sec == 15
+
+    # Fast correct answer (3s / 15s -> 80% remaining -> 400 speed bonus, streak 0 -> 1)
+    ans_fast = client.post(
+        "/api/answer",
+        json={
+            "round_token": last_question["round_token"],
+            "selected_option_id": payload.correct_option_id,
+            "elapsed_ms": 3000,
+            "current_streak": 0,
+        },
+    ).json()
+    assert ans_fast["is_correct"] is True
+    assert ans_fast["timed_out"] is False
+    assert ans_fast["new_streak"] == 1
+    assert ans_fast["breakdown"] == {
+        "base": 500,
+        "speed_bonus": 400,
+        "combo_bonus": 0,
+        "multiplier": 1.0,
+        "total": 900,
+    }
+    assert ans_fast["points_earned"] == 900
+
+    # Combo cap at 500 + boundary elapsed_ms = 15000 (0 speed bonus)
+    ans_combo_boundary = client.post(
+        "/api/answer",
+        json={
+            "round_token": last_question["round_token"],
+            "selected_option_id": payload.correct_option_id,
+            "elapsed_ms": 15000,
+            "current_streak": 7,
+        },
+    ).json()
+    assert ans_combo_boundary["is_correct"] is True
+    assert ans_combo_boundary["new_streak"] == 8
+    assert ans_combo_boundary["breakdown"] == {
+        "base": 500,
+        "speed_bonus": 0,
+        "combo_bonus": 500,
+        "multiplier": 1.0,
+        "total": 1000,
+    }
+
+    # Timeout in Easy mode
+    ans_timeout = client.post(
+        "/api/answer",
+        json={
+            "round_token": last_question["round_token"],
+            "selected_option_id": None,
+            "elapsed_ms": 15000,
+            "current_streak": 3,
+        },
+    ).json()
+    assert ans_timeout["is_correct"] is False
+    assert ans_timeout["timed_out"] is True
+    assert ans_timeout["points_earned"] == 0
+    assert ans_timeout["new_streak"] == 0
+
+
+def test_featured_artists_and_showcase_quiz() -> None:
+    meta = client.get("/api/meta").json()
+    artists = meta["artists"]
+    assert len(artists) >= 15
+
+    artist_map = {a["id"]: a for a in artists}
+    for marquee in ("五月天 Mayday", "周杰倫 Jay Chou", "BTS", "BABYMONSTER"):
+        assert marquee in artist_map, f"Missing marquee artist: {marquee}"
+        assert artist_map[marquee]["song_count"] >= 15
+        assert artist_map[marquee]["is_marquee"] is True
+
+    # Verify Artist Showcase draws 10 unique songs and all 4 options belong to that same artist
+    for target_artist in ("五月天 Mayday", "周杰倫 Jay Chou", "BTS", "BABYMONSTER"):
+        exclude_ids: list[str] = []
+        for _ in range(10):
+            resp = client.post(
+                "/api/question",
+                json={
+                    "genre": "all",
+                    "artist": target_artist,
+                    "quiz_type": "song",
+                    "difficulty": "normal",
+                    "exclude_ids": exclude_ids,
+                },
+            )
+            assert resp.status_code == 200
+            q = resp.json()
+            assert q["artist_filter"] == target_artist
+            assert q["quiz_type"] == "song"
+            assert q["song_ref"] not in exclude_ids
+            assert len(q["options"]) == 4
+            assert len({o["title"].strip().lower() for o in q["options"]}) == 4
+            assert all(o["artist"] == target_artist for o in q["options"])
+            exclude_ids.append(q["song_ref"])
+
+    # Verify artist showcase endless cycle reset
+    repo = get_repository()
+    bm_ids = [s.id for s in repo._by_artist["BABYMONSTER"]]  # noqa: SLF001
+    reset_resp = client.post(
+        "/api/question",
+        json={
+            "genre": "all",
+            "artist": "BABYMONSTER",
+            "quiz_type": "song",
+            "difficulty": "hard",
+            "exclude_ids": bm_ids,
+        },
+    )
+    assert reset_resp.status_code == 200
+    assert reset_resp.json()["cycle_reset"] is True
+
+
+def test_guess_artist_mode_and_error_guards() -> None:
+    repo = get_repository()
+    for genre_id in ("all", "mandopop", "kpop", "acg_jpop", "western", "indie_rock"):
+        resp = client.post(
+            "/api/question",
+            json={
+                "genre": genre_id,
+                "quiz_type": "artist",
+                "difficulty": "normal",
+                "exclude_ids": [],
+            },
+        )
+        assert resp.status_code == 200
+        q = resp.json()
+        assert q["quiz_type"] == "artist"
+        assert q["artist_filter"] is None
+        assert len(q["options"]) == 4
+        # All 4 options must be distinct artists (stored in option.title), with genre label in option.artist
+        option_artists = [o["title"].strip().lower() for o in q["options"]]
+        assert len(set(option_artists)) == 4
+
+        payload = verify_round_token(q["round_token"])
+        song = repo.get_by_id(payload.song_id)
+        assert song is not None
+        correct_opt = next(o for o in q["options"] if o["id"] == payload.correct_option_id)
+        assert correct_opt["title"] == song.artist
+        # Ensure song title is NOT leaked in the artist subtitle
+        assert song.title.strip().lower() not in correct_opt["artist"].strip().lower()
+
+        ans = client.post(
+            "/api/answer",
+            json={
+                "round_token": q["round_token"],
+                "selected_option_id": payload.correct_option_id,
+                "elapsed_ms": 2500,
+                "current_streak": 1,
+            },
+        )
+        assert ans.status_code == 200
+        ans_data = ans.json()
+        assert ans_data["is_correct"] is True
+        assert ans_data["song"]["artist"] == song.artist
+        assert ans_data["song"]["title"] == song.title
+
+    # Unknown artist -> 400
+    bad_artist = client.post(
+        "/api/question",
+        json={"genre": "all", "artist": "NonExistentBandXYZ", "difficulty": "easy"},
+    )
+    assert bad_artist.status_code == 400
+
+    # Artist showcase + guess_artist quiz_type -> 422
+    incompatible = client.post(
+        "/api/question",
+        json={"genre": "all", "artist": "BTS", "quiz_type": "artist", "difficulty": "easy"},
+    )
+    assert incompatible.status_code == 422
+
+
 def test_index_html_served() -> None:
     resp = client.get("/")
     assert resp.status_code == 200

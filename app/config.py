@@ -15,6 +15,14 @@ DEFAULT_DEV_SECRET = "beatdrop-dev-secret-change-in-vercel-env"
 TOKEN_TTL_SECONDS = 600  # 10 minutes
 CLASSIC_TOTAL_QUESTIONS = 10
 SURVIVAL_INITIAL_LIVES = 3
+MIN_FEATURED_ARTIST_SONGS = 10
+
+MARQUEE_ARTISTS: tuple[str, ...] = (
+    "五月天 Mayday",
+    "周杰倫 Jay Chou",
+    "BTS",
+    "BABYMONSTER",
+)
 
 
 @dataclass(frozen=True)
@@ -128,6 +136,12 @@ MODES: dict[str, ModeSpec] = {
         label="無盡生存",
         description="3 顆愛心挑戰極限，答錯或超時扣血直到 Game Over",
         initial_lives=SURVIVAL_INITIAL_LIVES,
+    ),
+    "guess_artist": ModeSpec(
+        id="guess_artist",
+        label="猜歌手／樂團",
+        description="10 題聽音辨識主唱歌手或樂團，選項不劇透歌名！",
+        total_questions=CLASSIC_TOTAL_QUESTIONS,
     ),
 }
 

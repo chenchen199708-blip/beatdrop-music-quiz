@@ -8,7 +8,7 @@
  * - Dedicated Stage Recovery overlay whenever API or YouTube fails so the game can NEVER deadlock
  */
 
-import { fetchMeta, fetchQuestion, submitAnswer } from "./api.js";
+import { fetchMeta, fetchQuestion, submitAnswer } from "./api.js?v=2";
 import {
   clearAllRecords,
   getAllRecords,
@@ -18,8 +18,8 @@ import {
   saveAudioPrefs,
   saveMatchResult,
   saveSelection,
-} from "./storage.js";
-import { preloadYouTubeApi, SoundEffects, YouTubeStagePlayer } from "./youtube.js";
+} from "./storage.js?v=2";
+import { preloadYouTubeApi, SoundEffects, YouTubeStagePlayer } from "./youtube.js?v=2";
 
 const RING_CIRCUMFERENCE = 2 * Math.PI * 52; // matches r="52" in SVG
 const MAX_CONSECUTIVE_SKIP_ERRORS = 6;
@@ -28,6 +28,7 @@ const AUTO_SWAP_COOLDOWN_MS = 260;
 const state = {
   meta: null,
   selection: getSavedSelection(),
+  artistSearch: "",
   view: "lobby", // lobby | stage | result
   game: null,
   brokenSongIds: new Set(), // Songs confirmed unplayable during this browser session
@@ -50,7 +51,14 @@ const el = {
 
   modeList: document.getElementById("mode-list"),
   difficultyList: document.getElementById("difficulty-list"),
+  tabStageGenre: document.getElementById("tab-stage-genre"),
+  tabStageArtist: document.getElementById("tab-stage-artist"),
+  artistCountBadge: document.getElementById("artist-count-badge"),
+  genreStagePane: document.getElementById("genre-stage-pane"),
+  artistStagePane: document.getElementById("artist-stage-pane"),
+  artistSearchInput: document.getElementById("artist-search-input"),
   genreList: document.getElementById("genre-list"),
+  artistList: document.getElementById("artist-list"),
   heroBadge: document.getElementById("hero-badge"),
   lobbyCatalogBadge: document.getElementById("lobby-catalog-badge"),
   summaryText: document.getElementById("summary-text"),
@@ -122,6 +130,12 @@ function getLabelMap(list) {
   return map;
 }
 
+function formatMultiplier(multiplier) {
+  const num = Number(multiplier);
+  if (!Number.isFinite(num)) return String(multiplier);
+  return Number.isInteger(num) ? num.toFixed(1) : String(num);
+}
+
 function escapeHtml(str) {
   return String(str)
     .replaceAll("&", "&amp;")
@@ -178,21 +192,78 @@ function syncAudioUI() {
   sfx.setMuted(prefs.muted || prefs.volume === 0);
 }
 
+function getStageDisplayName({ genre, artist }, genreLabels) {
+  if (artist) {
+    return `🎸 ${artist} 專場`;
+  }
+  return genreLabels[genre] || genre;
+}
+
+function renderArtistCards() {
+  if (!state.meta) return;
+  const artists = state.meta.artists || [];
+  const keyword = state.artistSearch.trim().toLowerCase();
+  const filtered = keyword
+    ? artists.filter(
+        (a) =>
+          a.label.toLowerCase().includes(keyword) ||
+          a.genre_label.toLowerCase().includes(keyword)
+      )
+    : artists;
+
+  if (!filtered.length) {
+    el.artistList.innerHTML =
+      '<div class="artist-empty-state">找不到符合的歌手或樂團，換個關鍵字試試吧！</div>';
+    return;
+  }
+
+  const effectiveMode = state.selection.mode === "guess_artist" ? "classic" : state.selection.mode;
+  el.artistList.innerHTML = filtered
+    .map((a) => {
+      const selected = state.selection.stageType === "artist" && state.selection.artist === a.id;
+      const best = getBestRecord(effectiveMode, a.genre, state.selection.difficulty, a.id);
+      const bestText = best ? `🏆 ${best.score.toLocaleString()}` : "未挑戰";
+      const marqueeBadge = a.is_marquee ? '<span class="artist-marquee-pill">🔥 熱門專場</span>' : "";
+      return `
+        <button
+          class="genre-card artist-card ${selected ? "is-selected" : ""}"
+          style="--card-accent: ${a.accent}"
+          data-artist="${escapeHtml(a.id)}"
+          type="button"
+        >
+          <div class="artist-card-header">
+            <span class="genre-name">${escapeHtml(a.label)}</span>
+            ${marqueeBadge}
+          </div>
+          <span class="genre-sub">${escapeHtml(a.genre_label)}・同歌手四選一專場</span>
+          <div class="genre-meta-row">
+            <span>${a.song_count} 首</span>
+            <span class="genre-best-pill">${bestText}</span>
+          </div>
+        </button>
+      `;
+    })
+    .join("");
+}
+
 // ==================== LOBBY RENDERING ====================
 function renderLobby() {
   if (!state.meta) return;
-  const { modes, difficulties, genres, total_songs: totalSongs } = state.meta;
+  const { modes, difficulties, genres, artists = [], total_songs: totalSongs } = state.meta;
 
   el.btnRetryMeta.hidden = true;
   if (el.heroBadge) {
     el.heroBadge.textContent = `LIVE AUDIO CHALLENGE • ${totalSongs.toLocaleString()} VERIFIED TRACKS`;
   }
   el.lobbyCatalogBadge.textContent = `共收錄 ${totalSongs.toLocaleString()} 首已驗證曲目`;
+  if (el.artistCountBadge) {
+    el.artistCountBadge.textContent = String(artists.length);
+  }
 
   el.modeList.innerHTML = modes
     .map((m) => {
       const selected = state.selection.mode === m.id;
-      const badge = m.id === "classic" ? `${m.total_questions} 題制` : `${m.initial_lives} 條命`;
+      const badge = m.total_questions ? `${m.total_questions} 題制` : `${m.initial_lives} 條命`;
       return `
         <button class="choice-card ${selected ? "is-selected" : ""}" data-mode="${m.id}" type="button">
           <div class="choice-title-row">
@@ -212,7 +283,7 @@ function renderLobby() {
         <button class="choice-card ${selected ? "is-selected" : ""}" data-difficulty="${d.id}" type="button">
           <div class="choice-title-row">
             <span class="choice-title">${escapeHtml(d.label)}</span>
-            <span class="choice-tag">×${d.multiplier}</span>
+            <span class="choice-tag">×${formatMultiplier(d.multiplier)}</span>
           </div>
           <span class="choice-desc">${escapeHtml(d.description)}</span>
         </button>
@@ -220,9 +291,17 @@ function renderLobby() {
     })
     .join("");
 
+  const isArtistTab = state.selection.stageType === "artist" && artists.length > 0;
+  el.tabStageGenre.classList.toggle("is-active", !isArtistTab);
+  el.tabStageGenre.setAttribute("aria-selected", String(!isArtistTab));
+  el.tabStageArtist.classList.toggle("is-active", isArtistTab);
+  el.tabStageArtist.setAttribute("aria-selected", String(isArtistTab));
+  el.genreStagePane.hidden = isArtistTab;
+  el.artistStagePane.hidden = !isArtistTab;
+
   el.genreList.innerHTML = genres
     .map((g) => {
-      const selected = state.selection.genre === g.id;
+      const selected = !isArtistTab && state.selection.genre === g.id;
       const best = getBestRecord(state.selection.mode, g.id, state.selection.difficulty);
       const bestText = best ? `🏆 ${best.score.toLocaleString()}` : "未挑戰";
       return `
@@ -243,21 +322,30 @@ function renderLobby() {
     })
     .join("");
 
+  renderArtistCards();
+
   const modeLabels = getLabelMap(modes);
   const diffLabels = getLabelMap(difficulties);
   const genreLabels = getLabelMap(genres);
 
-  el.summaryText.textContent = `${modeLabels[state.selection.mode]}・${diffLabels[state.selection.difficulty]}・${genreLabels[state.selection.genre]}`;
+  const selectedArtist = isArtistTab ? state.selection.artist : null;
+  const stageLabel = getStageDisplayName(
+    { genre: state.selection.genre, artist: selectedArtist },
+    genreLabels
+  );
+
+  el.summaryText.textContent = `${modeLabels[state.selection.mode]}・${diffLabels[state.selection.difficulty]}・${stageLabel}`;
   const currentBest = getBestRecord(
     state.selection.mode,
     state.selection.genre,
-    state.selection.difficulty
+    state.selection.difficulty,
+    selectedArtist
   );
   el.summaryBest.textContent = currentBest
     ? `本機最高紀錄：${currentBest.score.toLocaleString()} 分（最高 ${currentBest.bestStreak} 連擊）`
     : "此組合尚無本機紀錄，等你開局破蛋！";
 
-  el.btnStartGame.disabled = false;
+  el.btnStartGame.disabled = isArtistTab && !selectedArtist;
 }
 
 // ==================== GAMEPLAY ENGINE ====================
@@ -301,21 +389,23 @@ function updateStageHud() {
   const diffLabels = getLabelMap(state.meta.difficulties);
   const genreLabels = getLabelMap(state.meta.genres);
 
-  if (g.mode === "classic") {
-    el.hudProgress.textContent = `第 ${g.questionIndex} / ${g.totalQuestions} 題`;
-    el.hudLives.hidden = true;
-  } else {
+  if (g.mode === "survival") {
     el.hudProgress.textContent = `無盡第 ${g.questionIndex} 題`;
     el.hudLives.hidden = false;
     let heartsHtml = "";
     for (let i = 0; i < g.maxLives; i += 1) {
       const lost = i >= g.lives;
-      heartsHtml += `<span class="heart ${lost ? "is-lost" : ""}">❤️</span>`;
+      heartsHtml += `<span class="heart ${lost ? "is-lost" : ""}" aria-hidden="true">${lost ? "💔" : "❤️"}</span>`;
     }
+    el.hudLives.setAttribute("aria-label", `剩餘 ${g.lives} / ${g.maxLives} 顆愛心`);
     el.hudLives.innerHTML = heartsHtml;
+  } else {
+    el.hudProgress.textContent = `第 ${g.questionIndex} / ${g.totalQuestions} 題`;
+    el.hudLives.hidden = true;
   }
 
-  el.hudTags.textContent = `${genreLabels[g.genre]}・${diffLabels[g.difficulty]}・${modeLabels[g.mode]}`;
+  const stageLabel = getStageDisplayName({ genre: g.genre, artist: g.artist }, genreLabels);
+  el.hudTags.textContent = `${stageLabel}・${diffLabels[g.difficulty]}・${modeLabels[g.mode]}`;
   el.hudScore.textContent = g.score.toLocaleString();
 
   if (g.streak >= 2) {
@@ -356,10 +446,17 @@ async function startNewGame() {
   if (!state.meta) return;
   const modeSpec = state.meta.modes.find((m) => m.id === state.selection.mode);
 
+  const isArtistStage =
+    state.selection.stageType === "artist" &&
+    state.selection.mode !== "guess_artist" &&
+    Boolean(state.selection.artist);
+
   state.game = {
     mode: state.selection.mode,
+    quizType: state.selection.mode === "guess_artist" ? "artist" : "song",
     difficulty: state.selection.difficulty,
     genre: state.selection.genre,
+    artist: isArtistStage ? state.selection.artist : null,
     totalQuestions: modeSpec.total_questions || null,
     maxLives: modeSpec.initial_lives || 3,
     lives: modeSpec.initial_lives || 3,
@@ -441,6 +538,8 @@ async function loadNextQuestion({ isAutoSwap = false, resetErrorCount = false } 
   try {
     question = await fetchQuestion({
       genre: g.genre,
+      artist: g.artist,
+      quizType: g.quizType,
       difficulty: g.difficulty,
       excludeIds: buildExcludeIds(g),
     });
@@ -503,7 +602,11 @@ async function loadNextQuestion({ isAutoSwap = false, resetErrorCount = false } 
 
       el.btnReplayClip.disabled = false;
       enableOptions();
-      setPlayingVisuals(true, `聆聽中・片段 ${question.clip_sec} 秒`);
+      const listeningText =
+        g.quizType === "artist"
+          ? `猜歌手／樂團・聆聽中（${question.clip_sec} 秒）`
+          : `聆聽中・片段 ${question.clip_sec} 秒`;
+      setPlayingVisuals(true, listeningText);
       startAnswerCountdown(question.time_limit_sec);
     },
     onClipEnded: () => {
@@ -530,8 +633,8 @@ function startAnswerCountdown(timeLimitSec) {
 
   const tick = (now) => {
     if (!state.game || state.game.phase !== "playing") return;
-    const elapsed = now - state.game.questionStartAt;
-    const remainingMs = Math.max(0, limitMs - elapsed);
+    const elapsed = Math.max(0, now - state.game.questionStartAt);
+    const remainingMs = Math.max(0, Math.min(limitMs, limitMs - elapsed));
     setTimerVisual(remainingMs / 1000, timeLimitSec);
 
     if (remainingMs <= 0) {
@@ -590,7 +693,8 @@ async function handlePlaybackError(errorCode, failedQuestion, seq) {
 async function handleAnswerSubmission(selectedOptionId, forcedElapsedMs = null) {
   const g = state.game;
   if (!g || !g.currentQuestion) return;
-  if (g.phase !== "playing" && g.phase !== "error") return;
+  const isRetrySubmit = forcedElapsedMs !== null && g.phase === "error";
+  if (g.phase !== "playing" && !isRetrySubmit) return;
 
   const seq = g.loadSeq;
   g.phase = "submitting";
@@ -598,11 +702,13 @@ async function handleAnswerSubmission(selectedOptionId, forcedElapsedMs = null) 
   clearLoadingHints();
   hideStageRecovery();
 
-  const elapsedMs = forcedElapsedMs !== null
+  const maxLimitMs = g.currentQuestion.time_limit_sec * 1000;
+  const rawElapsedMs = forcedElapsedMs !== null
     ? forcedElapsedMs
     : selectedOptionId === null
-      ? g.currentQuestion.time_limit_sec * 1000
-      : Math.max(0, performance.now() - g.questionStartAt);
+      ? maxLimitMs
+      : performance.now() - g.questionStartAt;
+  const elapsedMs = Math.max(0, Math.min(maxLimitMs, rawElapsedMs));
 
   g.pendingSubmit = { selectedOptionId, elapsedMs };
 
@@ -695,7 +801,7 @@ async function handleAnswerSubmission(selectedOptionId, forcedElapsedMs = null) 
     el.revealPoints.textContent = `+${result.points_earned.toLocaleString()} 分`;
     const b = result.breakdown;
     const comboText = b.combo_bonus > 0 ? ` + 連擊 ${b.combo_bonus}` : "";
-    el.revealBreakdown.textContent = `(基礎 ${b.base} + 速度 ${b.speed_bonus}${comboText}) × ${b.multiplier}`;
+    el.revealBreakdown.textContent = `(基礎 ${b.base} + 速度 ${b.speed_bonus}${comboText}) × ${formatMultiplier(b.multiplier)}`;
   } else if (result.timed_out) {
     el.revealVerdict.textContent = "⏱ 時間到！";
     el.revealPoints.textContent = "+0 分";
@@ -712,7 +818,7 @@ async function handleAnswerSubmission(selectedOptionId, forcedElapsedMs = null) 
   el.revealYtLink.href = result.song.youtube_url;
 
   const isGameOver =
-    (g.mode === "classic" && g.questionIndex >= g.totalQuestions) ||
+    (g.totalQuestions !== null && g.questionIndex >= g.totalQuestions) ||
     (g.mode === "survival" && g.lives <= 0);
 
   el.btnNextQuestion.innerHTML = isGameOver
@@ -751,6 +857,7 @@ function finishGame() {
   const { isNewRecord } = saveMatchResult({
     mode: g.mode,
     genre: g.genre,
+    artist: g.artist,
     difficulty: g.difficulty,
     score: g.score,
     correctCount: g.correctCount,
@@ -766,18 +873,24 @@ function finishGame() {
   const modeLabels = getLabelMap(state.meta.modes);
   const diffLabels = getLabelMap(state.meta.difficulties);
   const genreLabels = getLabelMap(state.meta.genres);
+  const stageLabel = getStageDisplayName({ genre: g.genre, artist: g.artist }, genreLabels);
 
-  el.resultNewRecord.hidden = !(isNewRecord && g.score > 0);
+  const showNewRecord = isNewRecord && g.score > 0;
+  el.resultNewRecord.hidden = !showNewRecord;
   el.resultGrade.textContent = grade;
   el.resultHeadline.textContent =
     g.mode === "survival"
       ? `無盡挑戰生存 ${g.correctCount} 題！`
       : accuracyPct >= 80
-        ? "你是行走的曲庫！"
+        ? g.mode === "guess_artist"
+          ? "黃金辨聲耳，一眼認出本尊！"
+          : "你是行走的曲庫！"
         : accuracyPct >= 50
           ? "表現很棒，再衝一把！"
-          : "多聽幾首，下次一定破紀錄！";
-  el.resultSubline.textContent = `${modeLabels[g.mode]}・${diffLabels[g.difficulty]}・${genreLabels[g.genre]}`;
+          : showNewRecord
+            ? "成功刷新個人紀錄，繼續挑戰更高分！"
+            : "多聽幾首，下次一定破紀錄！";
+  el.resultSubline.textContent = `${modeLabels[g.mode]}・${diffLabels[g.difficulty]}・${stageLabel}`;
 
   el.statScore.textContent = g.score.toLocaleString();
   el.statAccuracy.textContent = `${g.correctCount}/${g.history.length} (${accuracyPct}%)`;
@@ -811,7 +924,7 @@ function advanceAfterReveal() {
   if (!g || g.phase !== "revealed") return;
 
   const isGameOver =
-    (g.mode === "classic" && g.questionIndex >= g.totalQuestions) ||
+    (g.totalQuestions !== null && g.questionIndex >= g.totalQuestions) ||
     (g.mode === "survival" && g.lives <= 0);
 
   if (isGameOver) {
@@ -831,14 +944,15 @@ function openRecordsModal() {
   const bestList = Object.values(bestScores).sort((a, b) => b.score - a.score);
   el.recordsBestList.innerHTML = bestList.length
     ? bestList
-        .map(
-          (r) => `
+        .map((r) => {
+          const stageName = getStageDisplayName({ genre: r.genre, artist: r.artist }, genreLabels);
+          return `
         <div class="record-row">
-          <span><strong>${escapeHtml(genreLabels[r.genre] || r.genre)}</strong>・${escapeHtml(modeLabels[r.mode] || r.mode)}・${escapeHtml(diffLabels[r.difficulty] || r.difficulty)}</span>
+          <span><strong>${escapeHtml(stageName)}</strong>・${escapeHtml(modeLabels[r.mode] || r.mode)}・${escapeHtml(diffLabels[r.difficulty] || r.difficulty)}</span>
           <span class="accent-cyan"><strong>${r.score.toLocaleString()}</strong> 分 (${r.bestStreak}x)</span>
         </div>
-      `
-        )
+      `;
+        })
         .join("")
     : '<div class="empty-note">目前還沒有完成任何一局挑戰喔！</div>';
 
@@ -846,6 +960,7 @@ function openRecordsModal() {
     ? recentMatches
         .slice(0, 8)
         .map((m) => {
+          const stageName = getStageDisplayName({ genre: m.genre, artist: m.artist }, genreLabels);
           const dateText = new Date(m.playedAt).toLocaleString("zh-TW", {
             month: "numeric",
             day: "numeric",
@@ -854,7 +969,7 @@ function openRecordsModal() {
           });
           return `
         <div class="record-row">
-          <span>${escapeHtml(genreLabels[m.genre] || m.genre)}・${escapeHtml(modeLabels[m.mode] || m.mode)}（${m.correctCount}/${m.totalCount}）</span>
+          <span>${escapeHtml(stageName)}・${escapeHtml(modeLabels[m.mode] || m.mode)}・${escapeHtml(diffLabels[m.difficulty] || m.difficulty)}（${m.correctCount}/${m.totalCount}）</span>
           <span><strong class="accent-cyan">${m.score.toLocaleString()}</strong> 分・<small style="color:var(--text-muted)">${dateText}</small></span>
         </div>
       `;
@@ -869,10 +984,32 @@ function closeRecordsModal() {
   el.recordsModal.hidden = true;
 }
 
+function isGameOverState(game) {
+  if (!game) return false;
+  return (
+    (game.totalQuestions !== null && game.questionIndex >= game.totalQuestions && game.phase === "revealed") ||
+    (game.mode === "survival" && game.lives <= 0 && game.phase === "revealed")
+  );
+}
+
 function leaveToLobby(skipConfirm = false) {
-  if (!skipConfirm && state.view === "stage" && state.game && state.game.phase === "playing") {
+  const g = state.game;
+  const shouldConfirm =
+    !skipConfirm &&
+    state.view === "stage" &&
+    g &&
+    g.phase !== "error" &&
+    !isGameOverState(g);
+
+  if (shouldConfirm) {
+    const confirmOpenedAt = performance.now();
     const ok = window.confirm("確定要離開目前的挑戰回到大廳嗎？");
-    if (!ok) return;
+    if (!ok) {
+      if (g.phase === "playing" && g.questionStartAt > 0) {
+        g.questionStartAt += performance.now() - confirmOpenedAt;
+      }
+      return;
+    }
   }
   stopAnswerTimer();
   clearLoadingHints();
@@ -888,6 +1025,7 @@ function bindEvents() {
   el.btnHomeBrand.addEventListener("click", () => leaveToLobby(false));
   el.btnQuitStage.addEventListener("click", () => leaveToLobby(false));
   el.btnBackLobby.addEventListener("click", () => {
+    state.game = null;
     renderLobby();
     switchView("lobby");
   });
@@ -945,6 +1083,10 @@ function bindEvents() {
     const btn = e.target.closest("[data-mode]");
     if (!btn) return;
     state.selection.mode = btn.dataset.mode;
+    if (state.selection.mode === "guess_artist" && state.selection.stageType === "artist") {
+      // Guess Artist mode draws across multiple artists within a genre
+      state.selection.stageType = "genre";
+    }
     saveSelection(state.selection);
     renderLobby();
   });
@@ -957,12 +1099,49 @@ function bindEvents() {
     renderLobby();
   });
 
+  const handleStageTabSwitch = (nextType) => {
+    if (!state.meta) return;
+    state.selection.stageType = nextType;
+    if (nextType === "artist") {
+      if (state.selection.mode === "guess_artist") {
+        state.selection.mode = "classic";
+      }
+      const artists = state.meta.artists || [];
+      if (!artists.some((a) => a.id === state.selection.artist) && artists.length > 0) {
+        state.selection.artist = artists[0].id;
+      }
+    }
+    saveSelection(state.selection);
+    renderLobby();
+  };
+
+  el.tabStageGenre.addEventListener("click", () => handleStageTabSwitch("genre"));
+  el.tabStageArtist.addEventListener("click", () => handleStageTabSwitch("artist"));
+
   el.genreList.addEventListener("click", (e) => {
     const btn = e.target.closest("[data-genre]");
     if (!btn) return;
+    state.selection.stageType = "genre";
     state.selection.genre = btn.dataset.genre;
     saveSelection(state.selection);
     renderLobby();
+  });
+
+  el.artistList.addEventListener("click", (e) => {
+    const btn = e.target.closest("[data-artist]");
+    if (!btn) return;
+    state.selection.stageType = "artist";
+    state.selection.artist = btn.dataset.artist;
+    if (state.selection.mode === "guess_artist") {
+      state.selection.mode = "classic";
+    }
+    saveSelection(state.selection);
+    renderLobby();
+  });
+
+  el.artistSearchInput.addEventListener("input", (e) => {
+    state.artistSearch = e.target.value || "";
+    renderArtistCards();
   });
 
   el.optionsGrid.addEventListener("click", (e) => {
@@ -1042,6 +1221,16 @@ async function loadMetaAndInitLobby() {
     }
     if (!state.meta.genres.some((g) => g.id === state.selection.genre)) {
       state.selection.genre = "all";
+    }
+    const artists = state.meta.artists || [];
+    if (!artists.some((a) => a.id === state.selection.artist)) {
+      state.selection.artist = artists.length > 0 ? artists[0].id : null;
+    }
+    if (state.selection.stageType !== "artist" && state.selection.stageType !== "genre") {
+      state.selection.stageType = "genre";
+    }
+    if (state.selection.mode === "guess_artist" && state.selection.stageType === "artist") {
+      state.selection.stageType = "genre";
     }
     renderLobby();
   } catch (err) {

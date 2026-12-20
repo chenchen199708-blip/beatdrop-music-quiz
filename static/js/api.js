@@ -31,11 +31,13 @@ export function fetchMeta() {
   return requestJson("/api/meta", { method: "GET" });
 }
 
-export function fetchQuestion({ genre, difficulty, excludeIds }) {
+export function fetchQuestion({ genre, artist = null, quizType = "song", difficulty, excludeIds }) {
   return requestJson("/api/question", {
     method: "POST",
     body: JSON.stringify({
       genre,
+      artist,
+      quiz_type: quizType,
       difficulty,
       exclude_ids: excludeIds,
     }),
